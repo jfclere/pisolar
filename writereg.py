@@ -11,8 +11,8 @@ from ctypes import c_ubyte
 class writereg:
 
 
-  DEVICE = 0x04 # Default device I2C address
   def __init__(self, bus_num=1):
+    self.DEVICE = 0x04 # Default device I2C address
     self.bus = smbus.SMBus(bus_num) # Rev 2 Pi, Pi 2 & Pi 3 uses bus 1
                        # Rev 1 Pi uses bus 0
   def write(self, wait, val):
