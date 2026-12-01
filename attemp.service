@@ -1,0 +1,16 @@
+[Unit]
+Description=Temperature report service
+After=network.target
+
+[Service]
+User=pi
+Group=pi
+SupplementaryGroups=i2c gpio spi dialout
+ExecStart=/home/pi/pisolar/AT_bme280.py
+WorkingDirectory=/home/pi/pisolar
+StandardOutput=inherit
+StandardError=inherit
+
+[Install]
+WantedBy=multi-user.target
+
