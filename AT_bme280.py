@@ -28,10 +28,10 @@ def readandsend(info):
     return False
 
 if __name__ == '__main__':
+    info = nodeinfo()
+    print('server: ' + info.server)
+    print('machine_id: ' + info.machine_id)
     if AT_http_s.AT().AT_port():
-        info = nodeinfo()
-        print('server: ' + info.server)
-        print('machine_id: ' + info.machine_id)
         if info.read():
             print("nodeinfo.read() Failed, using defaults")
 
