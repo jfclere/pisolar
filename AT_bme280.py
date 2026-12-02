@@ -31,7 +31,7 @@ def writetostop(waittime):
     try:
         mywritereg = writereg(3)
         mywritereg.write(8, waittime)
-    OSError as e:
+    except OSError as e:
         print(f"I2C I/O error {e}")
         return False
     return True
