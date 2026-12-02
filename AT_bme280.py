@@ -27,6 +27,15 @@ def readandsend(info):
     print("PUT done")
     return False
 
+def writetostop(waittime):
+    try:
+        mywritereg = writereg(3)
+        mywritereg.write(8, waittime)
+    OSError as e:
+        print(f"I2C I/O error {e}")
+        return False
+    return True
+
 if __name__ == '__main__':
     info = nodeinfo()
     print('server: ' + info.server)
@@ -38,7 +47,9 @@ if __name__ == '__main__':
         if readandsend(info):
             print("readandsend() Failed")
 
-    mywritereg = writereg(3)
-    mywritereg.write(8, info.WAIT_TIME)
+    for attempt in range(1, 4):
+        if writetostop(info.WAIT_TIME):
+            break
+        time.sleep(0.5)
     os.system("sudo init 0")
     sys.exit(0)
