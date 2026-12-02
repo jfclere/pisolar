@@ -28,19 +28,17 @@ def readandsend(info):
     return False
 
 if __name__ == '__main__':
-    AT_http_s.AT().AT_port()
+    if AT_http_s.AT().AT_port():
+        info = nodeinfo()
+        print('server: ' + info.server)
+        print('machine_id: ' + info.machine_id)
+        if info.read():
+            print("nodeinfo.read() Failed, using defaults")
 
-    info = nodeinfo()
-    print('server: ' + info.server)
-    print('machine_id: ' + info.machine_id)
-    if info.read():
-        print("nodeinfo.read() Failed, using defaults")
-
-    if readandsend(info):
-        sys.exit(1)
+        if readandsend(info):
+            print("readandsend() Failed")
 
     mywritereg = writereg(3)
     mywritereg.write(8, info.WAIT_TIME)
     os.system("sudo init 0")
     sys.exit(0)
-

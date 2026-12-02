@@ -1,6 +1,7 @@
 [Unit]
 Description=Temperature report service
-After=network.target
+After=network.target systemd-udev-settle.service
+Wants=network-online.target systemd-udev-settle.service
 
 [Service]
 User=pi

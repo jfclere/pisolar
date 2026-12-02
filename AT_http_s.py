@@ -18,13 +18,16 @@ class AT:
             ser = serial.Serial(self.port, self.rate, timeout=1)
             print("Send AT")
             ser.write(b'AT\r\n')
-            res_at = ser.readlines()[1].decode('utf-8').strip()
-            print(res_at)
-            if res_at == "OK":
-                print('Serial port connection successful')
-                return True
+            time.sleep(0.5)
+            lines = ser.readlines()
+            if b"OK" not in b"".join(lines):
+                print("No reply from SIM7028")
+                return False
+            print('Serial port connection successful')
+            return True
         except serial.SerialException as e:
-            sys.exit(e)
+            print(f"Serial error: {e}", file=sys.stderr, flush=True)
+            return False
 
 
 def HTTPINIT():
