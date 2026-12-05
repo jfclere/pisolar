@@ -8,8 +8,8 @@
 
 #define SHUTDOWNTIME 30000UL
 #define WAITFACTOR 1000UL
-#define MAXUPTIME 21600000UL
-#define KEEPOFFTIME 10ULL
+#define MAXUPTIME 21600000UL /* 6 hours */
+#define KEEPOFFTIME 10ULL /* 10 seconds */
 
 int sum = 0; // sum
 int count = 0;
@@ -70,7 +70,8 @@ void setup()
   i2c_regs[TESTMODEOFFSET] = AUTO;
   *batlow = BATLOW;
   *batcharged = BATCHARGED;
-  *stopfor = 0ULL;  
+  *stopfor = 0ULL;
+  *val = (unsigned short) 0;  
 }
 
 void loop()
