@@ -7,6 +7,7 @@ import AT_http_s
 from AT_nodeinfo import nodeinfo
 from bme280 import bme280
 from writereg import writereg
+from readreg import readreg
 
 def readandsend(info):
     sensor = bme280()
@@ -37,7 +38,22 @@ def writetostop(waittime):
         return False
     return True
 
+def dumpattiny(reg):
+    try:
+        myreadreg = readreg(reg)
+        print(myreadreg.read(0))
+        print(myreadreg.read(2))
+        print(myreadreg.read(4))
+        print(myreadreg.read(6))
+        print(myreadreg.read(8))
+        print(myreadreg.read(16))
+    except OSError as e:
+        print(f"I2C I/O error {e}")
+        return False
+    return True
+
 if __name__ == '__main__':
+    dumpattiny(3)
     info = nodeinfo()
     print('server: ' + info.server)
     print('machine_id: ' + info.machine_id)
@@ -48,6 +64,7 @@ if __name__ == '__main__':
         if readandsend(info):
             print("readandsend() Failed")
 
+    dumpattiny(3)
     for attempt in range(1, 4):
         if writetostop(info.WAIT_TIME):
             break
@@ -55,6 +72,7 @@ if __name__ == '__main__':
     else:
         print("writetostop failed after 4 attempts")
         sys.exit(1)
+    dumpattiny(3)
 
-    os.system("sudo init 0")
+    # os.system("sudo init 0")
     sys.exit(0)
