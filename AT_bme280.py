@@ -52,5 +52,9 @@ if __name__ == '__main__':
         if writetostop(info.WAIT_TIME):
             break
         time.sleep(0.5)
+    else:
+        print("writetostop failed after 4 attempts")
+        sys.exit(1)
+
     os.system("sudo init 0")
     sys.exit(0)
