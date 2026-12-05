@@ -42,6 +42,7 @@ class writereg:
 if __name__ == "__main__":
     wait = int(sys.argv[1])
     val = int(sys.argv[2])
-    at = writereg()
+    bus = int(sys.argv[3]) if len(sys.argv) > 3 else 1 
+    at = writereg(bus)
     data = at.write(wait, val)
     print(data)
