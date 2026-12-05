@@ -168,12 +168,42 @@ def HTTPREAD(data_length):
     print('Reading Response')
     command = 'AT+HTTPREAD=0,{}\r\n'.format(data_length)
     ser.write(command.encode())
-    res_aciton = ser.readlines()
-    print(res_aciton)
-    resp = decode_httpread(res_aciton)
+    res_action = ser.readlines()
+    print(res_action)
+    resp = decode_httpread(res_action)
     print(resp)
     print("End Response")
     return resp
+
+# HEADER:
+# [b'AT+HTTPHEAD\r\n', b'+HTTPHEAD: 252\r\n', b'HTTP/1.1 200 OK\r\n', b'Date: Sat, 05 Dec 2026 16:48:44 GMT\r\n', b'Server: Apache/2.4.71 (Fedora Linux) OpenSSL/3.5.9\r\n', b'Upgrade: h2\r\n', b'Connection: Upgrade\r\n', b'Last-Modified: Thu, 03 Dec 2026 10:11:46 GMT\r\n', b'ETag: "21-661b7fcad12a3"\r\n', b'Accept-Ranges: bytes\r\n', b'Content-Length: 33\r\n', b'OK\r\n']
+def HTTPHEAD():
+    print('Reading Headers')
+    command = 'AT+HTTPHEAD\r\n'
+    ser.write(command.encode())
+    res_action = ser.readlines()
+    print(res_action)
+    return res_action
+
+def get_etag(lines):
+    resp = ""
+    indata = False
+    for line in lines:
+        text = line.decode('utf-8')
+        stripped = text.strip()
+        if stripped.startswith('+HTTPHEAD:'):
+            size = int(stripped.split(':')[1].strip())
+            if size == 0:
+                break
+            indata = True
+            continue
+        if stripped.startswith('AT+HTTPHEAD') or stripped == 'OK' or stripped == '':
+            if not indata:
+                continue
+        if indata:
+            if stripped.startswith('ETag:'):
+                return stripped.split(":", 1)[1].strip().strip('"')
+    return None
 
 def decode_httpread(lines):
     resp = ""

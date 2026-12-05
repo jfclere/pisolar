@@ -80,14 +80,18 @@ if __name__ == '__main__':
     dumpattiny(3)
     for attempt in range(1, 4):
         if writetostop(info.WAIT_TIME):
+            print("writetostop Done")
             break
         time.sleep(60)
     else:
         print("writetostop failed after 4 attempts")
+        sys.stdout.flush()
         reportlog()
         sys.exit(1)
+
     dumpattiny(3)
 
+    sys.stdout.flush()
     reportlog()
     # os.system("sudo init 0")
     sys.exit(0)

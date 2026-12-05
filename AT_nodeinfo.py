@@ -60,6 +60,12 @@ class nodeinfo:
   def fingerprint(self):
     return self.REMOTE_DIR + ":" + str(self.WAIT_TIME) + ":" + str(self.BAT_LOW) + ":" + self.GIT_VER + ":" + str(self.BATCHARGED) + ":" + str(self.TIME_ACTIVE)
 
+  # read etag
+  def _read_etag(self):
+    # Send AT+HTTPHEAD and capture response text up to "OK"
+    raw_head = AT_http_s.HTTPHEAD()
+    return AT_http_s.get_etag(raw_head)
+
   # get our configuration from server using SIM7028 AT commands
   def read(self):
     try:
@@ -69,9 +75,11 @@ class nodeinfo:
         AT_http_s.HTTPTERM()
         return True
       resp = AT_http_s.HTTPACTION(0)
-      AT_http_s.HTTPTERM()
       if not resp:
+        AT_http_s.HTTPTERM()
         return True
+      etag = self._read_etag()
+      AT_http_s.HTTPTERM()
       info = AT_http_s.decode_nodeinfo(resp)
       if 'REMOTE_DIR' in info:
         self.REMOTE_DIR = info['REMOTE_DIR']
@@ -85,9 +93,8 @@ class nodeinfo:
         self.BATCHARGED = info['BATCHARGED']
       if 'TIME_ACTIVE' in info:
         self.TIME_ACTIVE = info['TIME_ACTIVE']
-      newtag = self.fingerprint()
-      if newtag != self.ETAG:
-        self.ETAG = newtag
+      if etag != self.ETAG:
+        self.ETAG = etag
         self.saveconf()
       return False
     except Exception as e:
