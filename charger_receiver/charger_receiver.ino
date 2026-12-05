@@ -4,6 +4,7 @@
 
 #include "TinyWireS.h"
 #include "core_adc.h"
+#include <util/atomic.h>
 
 
 #define SHUTDOWNTIME 30000UL
@@ -27,6 +28,7 @@ const int analogPin = ADC_Input_ADC2; // PB4;
 bool redon = false;
 bool ispion = false;
 bool start_conversion = true;
+bool first_adc_discarded = false;
 // we have 3 states: auto, force on and force off.
 #define AUTO  0x01
 #define BATON 0x02
@@ -36,7 +38,7 @@ bool start_conversion = true;
 /* 505/1024*1.1*5.5454 = 3.0805 V */
 /* according to my testa until around 440 = 2.621 V the USB is stable */ 
 #define BATCHARGED 800 /* 700 seems to make 3.8V,  773 would be 4.2 */
-#define BATLOW 600 /* 440 : 2.626 too low compare to 3.0v/cell. 600: 3.93 V 504 ~ 3 V*/ 
+#define BATLOW 650 /* 440 : 2.626 too low compare to 3.0v/cell. 600: 3.93 V 504 ~ 3 V*/ 
 
 volatile byte reg_position;
 volatile uint8_t i2c_regs[17];
@@ -52,6 +54,15 @@ unsigned long waittime = 0; // time when the wait for wait for shutdown started
 
 #define TESTMODEOFFSET 16
 
+uint64_t getStopFor() {
+  uint64_t v;
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) { v = *stopfor; }
+  return v;
+}
+
+void setStopFor(uint64_t v) {
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) { *stopfor = v; }
+}
 
 void setup()
 {
@@ -68,8 +79,8 @@ void setup()
   valstart = (unsigned short *) &i2c_regs[6];
   stopfor = (unsigned long long *) &i2c_regs[8];
   i2c_regs[TESTMODEOFFSET] = AUTO;
-  *batlow = BATLOW;
-  *batcharged = BATCHARGED;
+  *batlow = (unsigned short) BATLOW;
+  *batcharged = (unsigned short) BATCHARGED;
   *stopfor = 0ULL;
   *val = (unsigned short) 0;  
 }
@@ -87,17 +98,24 @@ void loop()
     if(!ADC_ConversionInProgress()) {
       /* we have a value, read it */
       int curval = ADC_GetDataRegister();
-      sum = sum + curval;
-      count++;
-      if (count == 10) {
-        *val = sum / 10;
-        count = 0;
-        sum = 0;
+      if (!first_adc_discarded) {
+        first_adc_discarded = true; // Discard first conversion after ref switch
+      } else {
+        sum = sum + curval;
+        count++;
+        if (count == 10) {
+          uint16_t avg = sum / 10;
+          ATOMIC_BLOCK(ATOMIC_RESTORESTATE) { *val = avg; }
+          count = 0;
+          sum = 0;
+        }
       }
 
       volatile bool automode =  i2c_regs[TESTMODEOFFSET]&AUTO;
+      uint16_t curVal;
+      ATOMIC_BLOCK(ATOMIC_RESTORESTATE) { curVal = *val; }
       if (automode) {
-        if (*val<*batcharged) {
+        if (curVal<*batcharged) {
           digitalWrite(ledgreen, LOW);
         } else {
           digitalWrite(ledgreen, HIGH);
@@ -108,15 +126,18 @@ void loop()
   }
 
   /* do nothing until we don't know if we have enough battery */
-  if (!*val)
+  uint16_t curVal;
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) { curVal = *val; }
+  if (!curVal)
      return;
 
   /* Not enough battery and off do nothing */
-  if (*val< *batlow && !ispion)
+  if (curVal< *batlow && !ispion)
      return;
   
   // stop and sleep.
-  if (*stopfor != 0ULL) {
+  uint64_t sf = getStopFor();
+  if (sf != 0ULL) {
     // We have received a stop for the PI
     unsigned long currentMillis = millis();
     // millis() wrap around to 0 after about 49 days
@@ -143,7 +164,13 @@ void loop()
       /* wait for WAITFACTOR * stopfor */
       if (waited > WAITFACTOR) {
         waittime = currentMillis;
-        *stopfor = *stopfor -1;
+        if (sf > 0) {
+          sf--;
+          setStopFor(sf);
+        }
+        if (sf == 0) {
+          waittime = 0; // Reset so next shutdown gets full SHUTDOWNTIME
+        }
       }
     }
     return;
@@ -188,7 +215,7 @@ void loop()
         }     
         if (waited > MAXUPTIME) {
           /* After 6 hours */
-          *stopfor = KEEPOFFTIME; /* stop for SHUTDOWNTIME + 10*WAITFACTOR */
+          setStopFor(KEEPOFFTIME); /* stop for SHUTDOWNTIME + 10*WAITFACTOR */
           uptime = 0;
         }
       }
@@ -214,7 +241,7 @@ void receiveEvent(uint8_t howMany)
     // i2c_regs[reg_position] =  (uint8_t volatile) TinyWireS.receive();
     i2c_regs[reg_position] = TinyWireS.receive();
     reg_position++;
-    if (reg_position >= sizeof(i2c_regs)-1) {
+    if (reg_position >= sizeof(i2c_regs)) {
       reg_position = 0;
     }
   }
