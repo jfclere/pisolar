@@ -8,6 +8,7 @@ from AT_nodeinfo import nodeinfo
 from bme280 import bme280
 from writereg import writereg
 from readreg import readreg
+from sendfileserver import sendfileserver
 
 def readandsend(info):
     sensor = bme280()
@@ -34,11 +35,13 @@ def writetostop(waittime):
         mywritereg = writereg(3)
         mywritereg.write(8, waittime)
     except OSError as e:
-        print(f"I2C I/O error {e}")
+        print(f"I2C write I/O error {e}")
         return False
     return True
 
 def dumpattiny(reg):
+    if not os.path.exists("/dev/i2c-3"):
+        print("/dev/i2c-3 not found")
     try:
         myreadreg = readreg(reg)
         print(myreadreg.read(0))
@@ -48,7 +51,17 @@ def dumpattiny(reg):
         print(myreadreg.read(8))
         print(myreadreg.read(16))
     except OSError as e:
-        print(f"I2C I/O error {e}")
+        print(f"I2C read I/O error {e}")
+        return False
+    return True
+
+def reportlog():
+    try:
+        os.system("journalctl -u attemp > report.txt")
+        sendfile = sendfileserver()
+        sendfile.send("report.txt", "/report.txt")
+    except Exception as e:
+        print(f"reportlog failed {e}")
         return False
     return True
 
@@ -68,11 +81,13 @@ if __name__ == '__main__':
     for attempt in range(1, 4):
         if writetostop(info.WAIT_TIME):
             break
-        time.sleep(0.5)
+        time.sleep(60)
     else:
         print("writetostop failed after 4 attempts")
+        reportlog()
         sys.exit(1)
     dumpattiny(3)
 
+    reportlog()
     # os.system("sudo init 0")
     sys.exit(0)

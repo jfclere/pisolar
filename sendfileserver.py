@@ -13,28 +13,33 @@ from nodeinfo import nodeinfo
 # This report send a file to the server
 #
 
-def main():
-  info = nodeinfo()
-  print('server: ' + info.server)
-  print('machine_id: ' + info.machine_id)
-  if info.read():
-    print("Failed no info!")
-    exit()
-  else:
-    print(info.REMOTE_DIR)
-    print(info.WAIT_TIME)
-    print(info.BAT_LOW)
-    print(info.GIT_VER)
-    print(info.BATCHARGED)
-    print(info.TIME_ACTIVE)
+class sendfileserver:
+  def send(self, infile="/tmp/dongle1.txt", out="/temp.txt"):
+    info = nodeinfo()
+    print('server: ' + info.server)
+    print('machine_id: ' + info.machine_id)
+    if info.read():
+      print("Failed no info!")
+      exit()
+    else:
+      print(info.REMOTE_DIR)
+      print(info.WAIT_TIME)
+      print(info.BAT_LOW)
+      print(info.GIT_VER)
+      print(info.BATCHARGED)
+      print(info.TIME_ACTIVE)
 
-  headers = {'Content-type': 'text/plain'}
-  path = "/tmp/dongle1.txt"
-  url = "https://" + info.server + "/webdav/" + info.REMOTE_DIR + "/temp.txt"
-  print("sending: ", path, " to: ", url)
-  requests.put(url, data=open(path, 'r'), headers=headers, auth=(info.login, info.password))
+    headers = {'Content-type': 'text/plain'}
+    path = infile
+    url = "https://" + info.server + "/webdav/" + info.REMOTE_DIR + out
+    print("sending: ", path, " to: ", url)
+    requests.put(url, data=open(path, 'r'), headers=headers, auth=(info.login, info.password))
 
-  print("Done")
+    print("Done")
 
 if __name__ == "__main__":
-  main()
+  sendfileserver = sendfileserver()
+  if len(sys.argv) > 2:
+    sendfileserver.send(sys.argv[1], sys.argv[2])
+  else:
+    sendfileserver.send()

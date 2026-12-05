@@ -39,6 +39,7 @@ class readreg:
 
 if __name__ == "__main__":
     wait = int(sys.argv[1])
-    at = readreg()
+    bus = int(sys.argv[2]) if len(sys.argv) > 2 else 1 
+    at = readreg(bus)
     val = at.read(wait)
     print(val)
