@@ -55,6 +55,25 @@ def dumpattiny(reg):
         return False
     return True
 
+def writeattiny(nodeinfo, reg):
+    if not os.path.exists("/dev/i2c-3"):
+        print("/dev/i2c-3 not found")
+    try:
+        myreadreg = readreg(reg)
+        val = myreadreg.read(2)
+        if val != info.BAT_LOW:
+            mywritereg = writereg(3)
+            mywritereg.write(2, info.BAT_LOW)
+        
+        val = myreadreg.read(4)
+        if val != info.BATCHARGED:
+            mywritereg = writereg(3)
+            mywritereg.write(4, info.BATCHARGED)
+    except OSError as e:
+        print(f"I2C I/O error {e}")
+        return False
+    return True
+
 def reportlog():
     try:
         os.system("journalctl -u attemp > report.txt")
@@ -73,6 +92,9 @@ if __name__ == '__main__':
     if AT_http_s.AT().AT_port():
         if info.read():
             print("nodeinfo.read() Failed, using defaults")
+        else:
+            # check and update ATTiny if needed.
+            writeattiny(info, 3)
 
         if readandsend(info):
             print("readandsend() Failed")
