@@ -93,5 +93,7 @@ if __name__ == '__main__':
 
     sys.stdout.flush()
     reportlog()
-    # os.system("sudo init 0")
+    if info.TIME_ACTIVE == 0:
+        # Allow debugging
+        os.system("sudo init 0")
     sys.exit(0)

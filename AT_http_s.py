@@ -112,8 +112,12 @@ def HTTPDATA(data):
     # ser.write(data.encode())
 
 # Add a header
-def ADDHEADER(header):
-    command = 'AT+HTTPPARA=USERDATA,"'+header+'"\r\n' 
+def ADDHEADER(header, value):
+    # This one is not accepted by the SIM7928 logic.
+    #command = 'AT+HTTPPARA="USERDATA","' + header + ': \\"' + value + '\\""\r\n' 
+    # add in httpd.conf RequestHeader edit If-None-Match ^(?!(?:W/)?")(.+)$ "\"$1\"" 
+    command = 'AT+HTTPPARA="USERDATA","' + header + ': ' + value + '"\r\n' 
+    print(command)
     ser.write(command.encode())
     res = ser.readlines()[1].decode('utf-8').strip()
     print(res)
@@ -161,6 +165,9 @@ def HTTPACTION(action):
             print('Status:', status_code)
             print('Content-Length:', response_length)
             status_code = int(status_code)
+            if status_code == 304:
+                print('OK Not Modified!')
+                return ""
             if status_code >= 200 and status_code < 300:
                 print('OK!')
                 return HTTPREAD(response_length)

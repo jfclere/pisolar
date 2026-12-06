@@ -74,20 +74,24 @@ class nodeinfo:
     try:
       if not AT_http_s.HTTPINIT():
         return True
+      if oldetag != "":
+        print(oldetag)
+        if AT_http_s.ADDHEADER('If-None-Match', oldetag):
+          AT_http_s.HTTPTERM()
+          return True
       if AT_http_s.HTTPPARA('https://' + self.server + '/machines/' + self.machine_id).PARA():
         AT_http_s.HTTPTERM()
         return True
-      if oldetag != "":
-        print(oldetag)
-        if AT_http_s.ADDHEADER('If-None-Match: "' + oldetag + '"'):
-          AT_http_s.HTTPTERM()
-          return True
       resp = AT_http_s.HTTPACTION(0)
-      if not resp:
+      if resp is None:
         AT_http_s.HTTPTERM()
         return True
       etag = self._read_etag()
       AT_http_s.HTTPTERM()
+      if not resp:
+        # Done unchanged HTTP/1.1 304 Not Modified
+        print("resp empty, 304 Not Modified")
+        return False
       info = AT_http_s.decode_nodeinfo(resp)
       if 'REMOTE_DIR' in info:
         self.REMOTE_DIR = info['REMOTE_DIR']
