@@ -15,7 +15,7 @@ class AT:
         print("Send AT verification port connection")
         try:
             global ser
-            ser = serial.Serial(self.port, self.rate, timeout=1)
+            ser = serial.Serial(self.port, self.rate, timeout=1, write_timeout=1)
             print("Send AT")
             ser.write(b'AT\r\n')
             time.sleep(0.5)
