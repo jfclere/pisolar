@@ -68,12 +68,20 @@ class nodeinfo:
 
   # get our configuration from server using SIM7028 AT commands
   def read(self):
+    oldetag = ""
+    if not self.readsaved():
+      oldetag = self.ETAG
     try:
       if not AT_http_s.HTTPINIT():
         return True
       if AT_http_s.HTTPPARA('https://' + self.server + '/machines/' + self.machine_id).PARA():
         AT_http_s.HTTPTERM()
         return True
+      if oldetag != "":
+        print(oldetag)
+        if AT_http_s.ADDHEADER('If-None-Match: "' + oldetag + '"'):
+          AT_http_s.HTTPTERM()
+          return True
       resp = AT_http_s.HTTPACTION(0)
       if not resp:
         AT_http_s.HTTPTERM()

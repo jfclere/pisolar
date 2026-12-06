@@ -111,6 +111,12 @@ def HTTPDATA(data):
     # print(data.encode())
     # ser.write(data.encode())
 
+# Add a header
+def ADDHEADER(header):
+    command = 'AT+HTTPPARA=USERDATA,"'+header+'"\r\n' 
+    ser.write(command.encode())
+    res = ser.readlines()[1].decode('utf-8').strip()
+    print(res)
 
 def HTTPACTION(action):
     global response_length
