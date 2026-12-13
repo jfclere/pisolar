@@ -85,7 +85,8 @@ def reportlog():
     return True
 
 if __name__ == '__main__':
-    dumpattiny(3)
+    if dumpattiny(3):
+        print('Big trouble with I2C')
     info = nodeinfo()
     print('server: ' + info.server)
     print('machine_id: ' + info.machine_id)
@@ -94,12 +95,15 @@ if __name__ == '__main__':
             print("nodeinfo.read() Failed, using defaults")
         else:
             # check and update ATTiny if needed.
-            writeattiny(info, 3)
+            if writeattiny(info, 3):
+                print('Trouble with I2C')
 
         if readandsend(info):
             print("readandsend() Failed")
 
-    dumpattiny(3)
+    if dumpattiny(3):
+        print('Big trouble with I2C')
+
     for attempt in range(1, 4):
         if writetostop(info.WAIT_TIME):
             print("writetostop Done")
@@ -109,9 +113,13 @@ if __name__ == '__main__':
         print("writetostop failed after 4 attempts")
         sys.stdout.flush()
         reportlog()
-        sys.exit(1)
+        if info.TIME_ACTIVE == 0:
+        else:
+            os.system("sudo reboot")
+            sys.exit(1)
 
-    dumpattiny(3)
+    if dumpattiny(3):
+        print('Big trouble with I2C')
 
     sys.stdout.flush()
     reportlog()
