@@ -114,8 +114,8 @@ if __name__ == '__main__':
         sys.stdout.flush()
         reportlog()
         if info.TIME_ACTIVE == 0:
-        else:
             os.system("sudo reboot")
+        else:
             sys.exit(1)
 
     if dumpattiny(3):
