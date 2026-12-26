@@ -148,6 +148,7 @@ sudo cp pisolar/image.service /etc/systemd/system/
 sudo systemctl enable image
 sudo systemd-tmpfiles --create --prefix /var/log/journal
 
+sudo su pi -c /home/pisolar/address.py
 sudo reboot
 #wget -O bme280.py http://bit.ly/bme280py
 # a python3 version is in the current repo...
