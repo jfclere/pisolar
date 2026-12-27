@@ -136,6 +136,21 @@ class AT:
 
         raise TimeoutError(f"Not registered after {attach_timeout}s")
 
+    def _cmd_reply(self, data):
+        """Write raw data and return the 2nd reply line (the one after the
+        echo), or "" if the modem answered with fewer lines or the serial
+        port failed. readlines() returns after the 1s serial timeout."""
+        try:
+            self.ser.write(data.encode())
+            lines = self.ser.readlines()
+        except serial.SerialException as e:
+            print("Serial error on {!r}: {}".format(data.strip(), e), file=sys.stderr, flush=True)
+            return ""
+        if len(lines) < 2:
+            print("Short reply to {!r}: {}".format(data.strip(), lines))
+            return ""
+        return lines[1].decode('utf-8', errors='ignore').strip()
+
     def HTTPINIT(self):
         if self.ser is None:
             print("HTTP Initialization failed: serial port not open")
@@ -165,8 +180,7 @@ class AT:
         """Set the URL; returns True on failure."""
         print("Connecting to URL")
         command = 'AT+HTTPPARA=URL,{}\r\n'.format(url)
-        self.ser.write(command.encode())
-        res_PARA = self.ser.readlines()[1].decode('utf-8').strip()
+        res_PARA = self._cmd_reply(command)
         print(res_PARA)
         if res_PARA == "OK":
             print("Connected to:" + url)
@@ -175,19 +189,17 @@ class AT:
         return True
 
     def HTTPDATA(self, data):
+        """Upload the request body; returns True on failure."""
         l = str(len(data))
         command = 'AT+HTTPDATA={},1000\r\n'.format(l)
-        self.ser.write(command.encode())
-        # ser.write(string.encode())
-        res_httpdata = self.ser.readlines()[1].decode('utf-8').strip()
+        res_httpdata = self._cmd_reply(command)
         print(res_httpdata)
-        if res_httpdata == 'DOWNLOAD':
-            try:
-                self.ser.write(data.encode())
-                res_inputdata = self.ser.readlines()[1].decode('utf-8').strip()
-                print(res_inputdata)
-            except serial.SerialException as e:
-                sys.exit(e)
+        if res_httpdata != 'DOWNLOAD':
+            print("HTTPDATA: no DOWNLOAD prompt")
+            return True
+        res_inputdata = self._cmd_reply(data)
+        print(res_inputdata)
+        return False
 
         # while res_httpdata == "ERROR":
         #     ser.write(b'AT+HTTPDATA=2,1000\n\r')
@@ -203,16 +215,15 @@ class AT:
         # add in httpd.conf RequestHeader edit If-None-Match ^(?!(?:W/)?")(.+)$ "\"$1\"" 
         command = 'AT+HTTPPARA="USERDATA","' + header + ': ' + value + '"\r\n' 
         print(command)
-        self.ser.write(command.encode())
-        res = self.ser.readlines()[1].decode('utf-8').strip()
+        res = self._cmd_reply(command)
         print(res)
+        return res != 'OK'
 
-    def HTTPACTION(self, action):
+    def HTTPACTION(self, action, timeout=120):
         print('send request')
         command = 'AT+HTTPACTION={}\r\n'.format(action)
-        self.ser.write(command.encode())
         # read headers
-        res_aciton = self.ser.readlines()[1].decode('utf-8').strip()
+        res_aciton = self._cmd_reply(command)
         # if res_aciton == 'OK':
         #     print('Waiting for response!')
         #     while True:
@@ -233,15 +244,25 @@ class AT:
         #             break
         if res_aciton == 'OK':
             print('Waiting for response!')
-            while True:
-                print('.', end='')
-                line = self.ser.readline().decode('utf-8').strip()
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                print('.', end='', flush=True)
+                line = self.ser.readline().decode('utf-8', errors='ignore').strip()
+
+                if line == "ERROR" or line.startswith("+CME ERROR"):
+                    print('\nHTTPACTION error: ' + line)
+                    return None
 
                 if not line.startswith("+HTTPACTION: "):
                     continue
 
                 res_callback = line.split(": ")[1]  # Extract the part after ": "
-                action, status_code, response_length = res_callback.split(",")[:3]
+                fields = res_callback.split(",")
+                if len(fields) < 3:
+                    # e.g. "+HTTPACTION: 0,601" -> modem-side failure code
+                    print('\nHTTPACTION failed: ' + line)
+                    return None
+                action, status_code, response_length = fields[:3]
 
                 request_type = "POST" if int(action) == 1 else "GET"
 
@@ -257,17 +278,23 @@ class AT:
                     return self.HTTPREAD(response_length)
                 else:
                     print('Not OK: ', status_code)
-                break
+                return None
+            print('\nHTTPACTION timeout after {}s'.format(timeout))
         return None
 
 
     def HTTPREAD(self, data_length):
         print('Reading Response')
         command = 'AT+HTTPREAD=0,{}\r\n'.format(data_length)
-        self.ser.write(command.encode())
-        res_action = self.ser.readlines()
-        print(res_action)
-        resp = decode_httpread(res_action)
+        try:
+            self.ser.write(command.encode())
+            res_action = self.ser.readlines()
+            print(res_action)
+            resp = decode_httpread(res_action)
+        except (serial.SerialException, ValueError) as e:
+            # ValueError covers UnicodeDecodeError and a bad +HTTPREAD size
+            print("HTTPREAD failed: {}".format(e), file=sys.stderr, flush=True)
+            return None
         print(resp)
         print("End Response")
         return resp
@@ -277,8 +304,12 @@ class AT:
     def HTTPHEAD(self):
         print('Reading Headers')
         command = 'AT+HTTPHEAD\r\n'
-        self.ser.write(command.encode())
-        res_action = self.ser.readlines()
+        try:
+            self.ser.write(command.encode())
+            res_action = self.ser.readlines()
+        except serial.SerialException as e:
+            print("HTTPHEAD failed: {}".format(e), file=sys.stderr, flush=True)
+            return []
         print(res_action)
         return res_action
 
@@ -292,10 +323,15 @@ class AT:
         import base64
         auth = base64.b64encode((login + ':' + password).encode()).decode()
         command = 'AT+HTTPPARA=USERDATA,"Authorization: Basic {}"\r\n'.format(auth)
-        self.ser.write(command.encode())
-        res = self.ser.readlines()[1].decode('utf-8').strip()
+        res = self._cmd_reply(command)
         print(res)
-        self.HTTPDATA(data)
+        if res != 'OK':
+            print("Setting Authorization header failed")
+            self.HTTPTERM()
+            return True
+        if self.HTTPDATA(data):
+            self.HTTPTERM()
+            return True
         resp = self.HTTPACTION(4)
         self.HTTPTERM()
         if resp is None:
@@ -305,16 +341,14 @@ class AT:
     def HTTPTERM(self):
         print("Closing HTTP connection")
         command = 'AT+HTTPTERM\r\n'
-        self.ser.write(command.encode())
-        res_term = self.ser.readlines()[1].decode('utf-8').strip()
+        res_term = self._cmd_reply(command)
         if res_term == 'OK':
             print("bye")
 
     def HTTPDATE(self):
         print("Reading date")
         command = 'AT+CCLK?\r\n'
-        self.ser.write(command.encode())
-        res = self.ser.readlines()[1].decode('utf-8').strip()
+        res = self._cmd_reply(command)
         if "+CCLK:" not in res:
             return None
         idx1 = res.find("\"")
@@ -361,7 +395,7 @@ def get_etag(lines):
     resp = ""
     indata = False
     for line in lines:
-        text = line.decode('utf-8')
+        text = line.decode('utf-8', errors='ignore')
         stripped = text.strip()
         if stripped.startswith('+HTTPHEAD:'):
             size = int(stripped.split(':')[1].strip())
