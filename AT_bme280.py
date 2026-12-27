@@ -96,6 +96,11 @@ if __name__ == '__main__':
     if modem.AT_port():
         if not modem.wait_for_network(timeout=60):
             print("Network not ready")
+            try:
+                modem.connect_nbiot()
+            except Exception as e:
+                print(f"connect_nbiot failed {e}")
+
         if info.read():
             print("nodeinfo.read() Failed, using defaults")
         else:

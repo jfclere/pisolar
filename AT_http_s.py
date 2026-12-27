@@ -1,3 +1,4 @@
+import re
 import time
 import os
 from datetime import datetime
@@ -5,21 +6,22 @@ from datetime import datetime
 import serial
 import sys
 
+CEREG_RE = re.compile(r"\+CEREG:\s*(?:\d+,)?(\d+)")
 
 class AT:
     def __init__(self, port='/dev/ttyS0', Baud_rate=115200):
         self.port = port
         self.rate = Baud_rate
+        self.ser = None
 
     def AT_port(self):
         print("Send AT verification port connection")
         try:
-            global ser
-            ser = serial.Serial(self.port, self.rate, timeout=1, write_timeout=1)
+            self.ser = serial.Serial(self.port, self.rate, timeout=1, write_timeout=1)
             print("Send AT")
-            ser.write(b'AT\r\n')
+            self.send_cmd("AT", wait=1.0, flush_input=True)
             time.sleep(0.5)
-            lines = ser.readlines()
+            lines = self.ser.readlines()
             if b"OK" not in b"".join(lines):
                 print("No reply from SIM7028")
                 return False
@@ -27,14 +29,36 @@ class AT:
             return True
         except serial.SerialException as e:
             print(f"Serial error: {e}", file=sys.stderr, flush=True)
+            self.ser = None
             return False
 
-    def send_cmd(self, cmd, wait=0.5):
-        ser.reset_input_buffer()
-        ser.write((cmd + "\r\n").encode("utf-8"))
-        time.sleep(wait)
-        raw = b"".join(ser.readlines()).decode("utf-8", errors="ignore")
-        return raw.strip()
+    def send_cmd(self, cmd, wait=0.5, flush_input=False):
+        if self.ser is None or not self.ser.is_open:
+            raise RuntimeError("Serial port is not open; call AT_port() first")
+        if flush_input:
+            self.ser.reset_input_buffer()
+
+        self.ser.write((cmd + "\r\n").encode("utf-8"))
+        self.ser.flush()
+
+        lines = []
+        deadline = time.monotonic() + wait
+
+        while time.monotonic() < deadline:
+            raw = self.ser.readline()
+            if not raw:
+                continue
+
+            line = raw.decode("utf-8", errors="ignore").strip()
+            if not line or line == cmd:
+                continue
+
+            lines.append(line)
+
+            if line == "OK" or line == "ERROR" or line.startswith(("+CME ERROR", "+CMS ERROR")):
+                break
+
+        return "\n".join(lines)
 
     def wait_for_network(self, timeout=60, interval=2):
         """
@@ -72,6 +96,47 @@ class AT:
 
         print("Timed out waiting for NB-IoT network registration/attach.", file=sys.stderr, flush=True)
         return False
+
+    def connect_nbiot(self, attach_timeout=90.0):
+        band_resp = self.send_cmd("AT+QCBAND?", wait=2.0)
+        has_bands = any(
+            line.strip() == "+QCBAND: 0,8,20,28"
+            for line in band_resp.splitlines()
+        )
+        if not has_bands:
+            resp = self.send_cmd("AT+QCBAND=0,8,20,28", wait=3.0)
+            if "OK" not in resp:
+                raise RuntimeError(f"QCBAND failed: {resp}")
+
+        cops_resp = self.send_cmd("AT+COPS?", wait=2.0)
+        has_auto = any(
+            line.startswith("+COPS: 0")
+            for line in cops_resp.splitlines()
+        )
+        if not has_auto:
+            resp = self.send_cmd("AT+COPS=0", wait=3.0)
+            if "OK" not in resp:
+                raise RuntimeError(f"COPS=0 failed: {resp}")
+
+        deadline = time.monotonic() + attach_timeout
+        while time.monotonic() < deadline:
+            status = self.send_cmd("AT+CEREG?", wait=1.0)
+            matches = CEREG_RE.findall(status)
+            stat = int(matches[-1]) if matches else None
+
+            if stat in (1, 5):
+                return status
+
+            if stat == 3:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                time.sleep(min(30.0, remaining))
+                continue
+
+            time.sleep(3.0)
+
+        raise TimeoutError(f"Not registered after {attach_timeout}s")
 
 def HTTPINIT():
     ser.write(b'AT+HTTPINIT\r\n')
