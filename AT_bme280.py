@@ -101,6 +101,7 @@ if __name__ == '__main__':
             except Exception as e:
                 print(f"connect_nbiot failed {e}")
 
+        print("Network ready")
         if info.read():
             print("nodeinfo.read() Failed, using defaults")
         else:

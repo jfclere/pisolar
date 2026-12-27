@@ -8,6 +8,9 @@ import sys
 
 CEREG_RE = re.compile(r"\+CEREG:\s*(?:\d+,)?(\d+)")
 
+# mostly a hack for the moment....
+_active_at = None
+
 class AT:
     def __init__(self, port='/dev/ttyS0', Baud_rate=115200):
         self.port = port
@@ -15,16 +18,16 @@ class AT:
         self.ser = None
 
     def AT_port(self):
+        global _active_at
         print("Send AT verification port connection")
         try:
             self.ser = serial.Serial(self.port, self.rate, timeout=1, write_timeout=1)
             print("Send AT")
-            self.send_cmd("AT", wait=1.0, flush_input=True)
-            time.sleep(0.5)
-            lines = self.ser.readlines()
-            if b"OK" not in b"".join(lines):
+            resp = self.send_cmd("AT", wait=1.0, flush_input=True)
+            if "OK" not in resp.splitlines():
                 print("No reply from SIM7028")
                 return False
+            _active_at = self
             print('Serial port connection successful')
             return True
         except serial.SerialException as e:
@@ -139,16 +142,29 @@ class AT:
         raise TimeoutError(f"Not registered after {attach_timeout}s")
 
 def HTTPINIT():
-    ser.write(b'AT+HTTPINIT\r\n')
-    res_httpinit = ser.readlines()[1].decode('utf-8').strip()
-    print(res_httpinit)
-    if res_httpinit == "ERROR":
-        print('HTTP Initialization failed') 
+    if _active_at is None or _active_at.ser is None:
+        print("HTTP Initialization failed: serial port not open")
         return False
-    else:
-        print('HTTP Initialization Done')
+
+    resp = _active_at.send_cmd("AT+HTTPINIT", wait=5.0)
+    lines = resp.splitlines()
+    print(resp)
+
+    if "OK" in lines:
+        print("HTTP Initialization Done")
         return True
 
+    # Clear any leftover HTTP session from an earlier run and retry once
+    _active_at.send_cmd("AT+HTTPTERM", wait=3.0)
+    resp = _active_at.send_cmd("AT+HTTPINIT", wait=5.0)
+    print(resp)
+
+    if "OK" in resp.splitlines():
+        print("HTTP Initialization Done")
+        return True
+
+    print("HTTP Initialization failed")
+    return False
 
 class HTTPPARA:
     def __init__(self, url='https://www.waveshare.cloud/api/sample-test/'):
@@ -157,8 +173,8 @@ class HTTPPARA:
     def PARA(self):
         print("Connecting to URL")
         command = 'AT+HTTPPARA=URL,{}\r\n'.format(self.url)
-        ser.write(command.encode())
-        res_PARA = ser.readlines()[1].decode('utf-8').strip()
+        _active_at.ser.write(command.encode())
+        res_PARA = _active_at.ser.readlines()[1].decode('utf-8').strip()
         print(res_PARA)
         if res_PARA == "OK":
             print("Connected to:" + self.url)
@@ -200,14 +216,14 @@ class NODEINFO:
 def HTTPDATA(data):
     l = str(len(data))
     command = 'AT+HTTPDATA={},1000\r\n'.format(l)
-    ser.write(command.encode())
+    _active_at.ser.write(command.encode())
     # ser.write(string.encode())
-    res_httpdata = ser.readlines()[1].decode('utf-8').strip()
+    res_httpdata = _active_at.ser.readlines()[1].decode('utf-8').strip()
     print(res_httpdata)
     if res_httpdata == 'DOWNLOAD':
         try:
-            ser.write(data.encode())
-            res_inputdata = ser.readlines()[1].decode('utf-8').strip()
+            _active_at.ser.write(data.encode())
+            res_inputdata = _active_at.ser.readlines()[1].decode('utf-8').strip()
             print(res_inputdata)
         except serial.SerialException as e:
             sys.exit(e)
@@ -226,17 +242,17 @@ def ADDHEADER(header, value):
     # add in httpd.conf RequestHeader edit If-None-Match ^(?!(?:W/)?")(.+)$ "\"$1\"" 
     command = 'AT+HTTPPARA="USERDATA","' + header + ': ' + value + '"\r\n' 
     print(command)
-    ser.write(command.encode())
-    res = ser.readlines()[1].decode('utf-8').strip()
+    _active_at.ser.write(command.encode())
+    res = _active_at.ser.readlines()[1].decode('utf-8').strip()
     print(res)
 
 def HTTPACTION(action):
     global response_length
     print('send request')
     command = 'AT+HTTPACTION={}\r\n'.format(action)
-    ser.write(command.encode())
+    _active_at.ser.write(command.encode())
     # read headers
-    res_aciton = ser.readlines()[1].decode('utf-8').strip()
+    res_aciton = _active_at.ser.readlines()[1].decode('utf-8').strip()
     # if res_aciton == 'OK':
     #     print('Waiting for response!')
     #     while True:
@@ -259,7 +275,7 @@ def HTTPACTION(action):
         print('Waiting for response!')
         while True:
             print('.', end='')
-            line = ser.readline().decode('utf-8').strip()
+            line = _active_at.ser.readline().decode('utf-8').strip()
 
             if not line.startswith("+HTTPACTION: "):
                 continue
@@ -288,8 +304,8 @@ def HTTPACTION(action):
 def HTTPREAD(data_length):
     print('Reading Response')
     command = 'AT+HTTPREAD=0,{}\r\n'.format(data_length)
-    ser.write(command.encode())
-    res_action = ser.readlines()
+    _active_at.ser.write(command.encode())
+    res_action = _active_at.ser.readlines()
     print(res_action)
     resp = decode_httpread(res_action)
     print(resp)
@@ -301,8 +317,8 @@ def HTTPREAD(data_length):
 def HTTPHEAD():
     print('Reading Headers')
     command = 'AT+HTTPHEAD\r\n'
-    ser.write(command.encode())
-    res_action = ser.readlines()
+    _active_at.ser.write(command.encode())
+    res_action = _active_at.ser.readlines()
     print(res_action)
     return res_action
 
@@ -372,8 +388,8 @@ def HTTPPUT(url, data, login, password):
     import base64
     auth = base64.b64encode((login + ':' + password).encode()).decode()
     command = 'AT+HTTPPARA=USERDATA,"Authorization: Basic {}"\r\n'.format(auth)
-    ser.write(command.encode())
-    res = ser.readlines()[1].decode('utf-8').strip()
+    _active_at.ser.write(command.encode())
+    res = _active_at.ser.readlines()[1].decode('utf-8').strip()
     print(res)
     HTTPDATA(data)
     resp = HTTPACTION(4)
@@ -385,16 +401,16 @@ def HTTPPUT(url, data, login, password):
 def HTTPTERM():
     print("Closing HTTP connection")
     command = 'AT+HTTPTERM\r\n'
-    ser.write(command.encode())
-    res_term = ser.readlines()[1].decode('utf-8').strip()
+    _active_at.ser.write(command.encode())
+    res_term = _active_at.ser.readlines()[1].decode('utf-8').strip()
     if res_term == 'OK':
         print("bye")
 
 def HTTPDATE():
     print("Reading date")
     command = 'AT+CCLK?\r\n'
-    ser.write(command.encode())
-    res = ser.readlines()[1].decode('utf-8').strip()
+    _active_at.ser.write(command.encode())
+    res = _active_at.ser.readlines()[1].decode('utf-8').strip()
     if "+CCLK:" not in res:
         return None
     idx1 = res.find("\"")
