@@ -59,6 +59,7 @@ def dumpattiny(reg):
 def writeattiny(nodeinfo, reg):
     if not os.path.exists("/dev/i2c-3"):
         print("/dev/i2c-3 not found")
+        return False
     try:
         myreadreg = readreg(reg)
         val = myreadreg.read(2)
@@ -97,20 +98,15 @@ if __name__ == '__main__':
             print("Network not ready")
         if info.read():
             print("nodeinfo.read() Failed, using defaults")
-    else:
-        print("Serial port check failed")
-
-    sys.exit(1)
-    if AT_http_s.AT().AT_port():
-        if info.read():
-            print("nodeinfo.read() Failed, using defaults")
         else:
             # check and update ATTiny if needed.
-            if writeattiny(info, 3):
+            if not writeattiny(info, 3):
                 print('Trouble with I2C')
 
         if readandsend(info):
             print("readandsend() Failed")
+    else:
+        print("Serial port check failed")
 
     if not dumpattiny(3):
         print('Big trouble with I2C')
