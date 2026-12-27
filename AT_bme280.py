@@ -42,6 +42,7 @@ def writetostop(waittime):
 def dumpattiny(reg):
     if not os.path.exists("/dev/i2c-3"):
         print("/dev/i2c-3 not found")
+        return False
     try:
         myreadreg = readreg(reg)
         print(myreadreg.read(0))
@@ -85,11 +86,21 @@ def reportlog():
     return True
 
 if __name__ == '__main__':
-    if dumpattiny(3):
+    if not dumpattiny(3):
         print('Big trouble with I2C')
     info = nodeinfo()
     print('server: ' + info.server)
     print('machine_id: ' + info.machine_id)
+    modem = AT_http_s.AT()
+    if modem.AT_port():
+        if not modem.wait_for_network(timeout=60):
+            print("Network not ready")
+        if info.read():
+            print("nodeinfo.read() Failed, using defaults")
+    else:
+        print("Serial port check failed")
+
+    sys.exit(1)
     if AT_http_s.AT().AT_port():
         if info.read():
             print("nodeinfo.read() Failed, using defaults")
@@ -101,7 +112,7 @@ if __name__ == '__main__':
         if readandsend(info):
             print("readandsend() Failed")
 
-    if dumpattiny(3):
+    if not dumpattiny(3):
         print('Big trouble with I2C')
 
     for attempt in range(1, 4):
@@ -118,7 +129,7 @@ if __name__ == '__main__':
         else:
             sys.exit(1)
 
-    if dumpattiny(3):
+    if not dumpattiny(3):
         print('Big trouble with I2C')
 
     sys.stdout.flush()

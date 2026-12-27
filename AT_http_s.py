@@ -29,6 +29,49 @@ class AT:
             print(f"Serial error: {e}", file=sys.stderr, flush=True)
             return False
 
+    def send_cmd(self, cmd, wait=0.5):
+        ser.reset_input_buffer()
+        ser.write((cmd + "\r\n").encode("utf-8"))
+        time.sleep(wait)
+        raw = b"".join(ser.readlines()).decode("utf-8", errors="ignore")
+        return raw.strip()
+
+    def wait_for_network(self, timeout=60, interval=2):
+        """
+        Ensures the SIM7028 radio is on, registered on the NB-IoT network
+        (AT+CEREG?), and packet-attached (AT+CGATT?) before HTTP init.
+        """
+
+        # 1. Ensure full functionality (radio on)
+        resp = self.send_cmd("AT+CFUN?", wait=0.5)
+        if "+CFUN: 1" not in resp:
+            print("Enabling modem radio (AT+CFUN=1)...", flush=True)
+            send_cmd("AT+CFUN=1", wait=2.0)
+
+        # 2. Poll signal, registration (CEREG), and attach (CGATT)
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            csq = self.send_cmd("AT+CSQ", wait=0.5)
+            cereg = self.send_cmd("AT+CEREG?", wait=0.5)
+            cgatt = self.send_cmd("AT+CGATT?", wait=0.5)
+
+            print(f"CSQ: {csq.replace(chr(13), ' ').replace(chr(10), ' ')} | "
+                  f"CEREG: {cereg.replace(chr(13), ' ').replace(chr(10), ' ')} | "
+                  f"CGATT: {cgatt.replace(chr(13), ' ').replace(chr(10), ' ')}",
+                  flush=True)
+
+            # Registered = home (,1) or roaming (,5)
+            registered = (",1" in cereg) or (",5" in cereg)
+            attached = ("+CGATT: 1" in cgatt)
+
+            if registered and attached:
+                print("Network registered and attached.", flush=True)
+                return True
+
+            time.sleep(interval)
+
+        print("Timed out waiting for NB-IoT network registration/attach.", file=sys.stderr, flush=True)
+        return False
 
 def HTTPINIT():
     ser.write(b'AT+HTTPINIT\r\n')
