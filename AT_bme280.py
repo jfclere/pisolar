@@ -10,7 +10,7 @@ from writereg import writereg
 from readreg import readreg
 from sendfileserver import sendfileserver
 
-def readandsend(info):
+def readandsend(modem, info):
     sensor = bme280()
     try:
         temperature, pressure, humidity = sensor.readBME280All()
@@ -24,7 +24,7 @@ def readandsend(info):
     print(mess)
 
     url = 'https://' + info.server + '/webdav/' + info.REMOTE_DIR + '/temp.txt'
-    if AT_http_s.HTTPPUT(url, mess, info.login, info.password):
+    if modem.HTTPPUT(url, mess, info.login, info.password):
         print("PUT failed")
         return True
     print("PUT done")
@@ -56,7 +56,7 @@ def dumpattiny(reg):
         return False
     return True
 
-def writeattiny(nodeinfo, reg):
+def writeattiny(info, reg):
     if not os.path.exists("/dev/i2c-3"):
         print("/dev/i2c-3 not found")
         return False
@@ -89,10 +89,10 @@ def reportlog():
 if __name__ == '__main__':
     if not dumpattiny(3):
         print('Big trouble with I2C')
-    info = nodeinfo()
+    modem = AT_http_s.AT()
+    info = nodeinfo(modem)
     print('server: ' + info.server)
     print('machine_id: ' + info.machine_id)
-    modem = AT_http_s.AT()
     if modem.AT_port():
         if not modem.wait_for_network(timeout=60):
             print("Network not ready")
@@ -109,7 +109,7 @@ if __name__ == '__main__':
             if not writeattiny(info, 3):
                 print('Trouble with I2C')
 
-        if readandsend(info):
+        if readandsend(modem, info):
             print("readandsend() Failed")
     else:
         print("Serial port check failed")

@@ -8,9 +8,6 @@ import sys
 
 CEREG_RE = re.compile(r"\+CEREG:\s*(?:\d+,)?(\d+)")
 
-# mostly a hack for the moment....
-_active_at = None
-
 class AT:
     def __init__(self, port='/dev/ttyS0', Baud_rate=115200):
         self.port = port
@@ -18,7 +15,6 @@ class AT:
         self.ser = None
 
     def AT_port(self):
-        global _active_at
         print("Send AT verification port connection")
         try:
             self.ser = serial.Serial(self.port, self.rate, timeout=1, write_timeout=1)
@@ -27,7 +23,6 @@ class AT:
             if "OK" not in resp.splitlines():
                 print("No reply from SIM7028")
                 return False
-            _active_at = self
             print('Serial port connection successful')
             return True
         except serial.SerialException as e:
@@ -73,7 +68,7 @@ class AT:
         resp = self.send_cmd("AT+CFUN?", wait=0.5)
         if "+CFUN: 1" not in resp:
             print("Enabling modem radio (AT+CFUN=1)...", flush=True)
-            send_cmd("AT+CFUN=1", wait=2.0)
+            self.send_cmd("AT+CFUN=1", wait=2.0)
 
         # 2. Poll signal, registration (CEREG), and attach (CGATT)
         deadline = time.time() + timeout
@@ -141,47 +136,196 @@ class AT:
 
         raise TimeoutError(f"Not registered after {attach_timeout}s")
 
-def HTTPINIT():
-    if _active_at is None or _active_at.ser is None:
-        print("HTTP Initialization failed: serial port not open")
+    def HTTPINIT(self):
+        if self.ser is None:
+            print("HTTP Initialization failed: serial port not open")
+            return False
+
+        resp = self.send_cmd("AT+HTTPINIT", wait=5.0)
+        lines = resp.splitlines()
+        print(resp)
+
+        if "OK" in lines:
+            print("HTTP Initialization Done")
+            return True
+
+        # Clear any leftover HTTP session from an earlier run and retry once
+        self.send_cmd("AT+HTTPTERM", wait=3.0)
+        resp = self.send_cmd("AT+HTTPINIT", wait=5.0)
+        print(resp)
+
+        if "OK" in resp.splitlines():
+            print("HTTP Initialization Done")
+            return True
+
+        print("HTTP Initialization failed")
         return False
 
-    resp = _active_at.send_cmd("AT+HTTPINIT", wait=5.0)
-    lines = resp.splitlines()
-    print(resp)
-
-    if "OK" in lines:
-        print("HTTP Initialization Done")
-        return True
-
-    # Clear any leftover HTTP session from an earlier run and retry once
-    _active_at.send_cmd("AT+HTTPTERM", wait=3.0)
-    resp = _active_at.send_cmd("AT+HTTPINIT", wait=5.0)
-    print(resp)
-
-    if "OK" in resp.splitlines():
-        print("HTTP Initialization Done")
-        return True
-
-    print("HTTP Initialization failed")
-    return False
-
-class HTTPPARA:
-    def __init__(self, url='https://www.waveshare.cloud/api/sample-test/'):
-        self.url = url
-
-    def PARA(self):
+    def HTTPPARA(self, url):
+        """Set the URL; returns True on failure."""
         print("Connecting to URL")
-        command = 'AT+HTTPPARA=URL,{}\r\n'.format(self.url)
-        _active_at.ser.write(command.encode())
-        res_PARA = _active_at.ser.readlines()[1].decode('utf-8').strip()
+        command = 'AT+HTTPPARA=URL,{}\r\n'.format(url)
+        self.ser.write(command.encode())
+        res_PARA = self.ser.readlines()[1].decode('utf-8').strip()
         print(res_PARA)
         if res_PARA == "OK":
-            print("Connected to:" + self.url)
+            print("Connected to:" + url)
             return False
-        else:
-            print("Connection failed")
+        print("Connection failed")
+        return True
+
+    def HTTPDATA(self, data):
+        l = str(len(data))
+        command = 'AT+HTTPDATA={},1000\r\n'.format(l)
+        self.ser.write(command.encode())
+        # ser.write(string.encode())
+        res_httpdata = self.ser.readlines()[1].decode('utf-8').strip()
+        print(res_httpdata)
+        if res_httpdata == 'DOWNLOAD':
+            try:
+                self.ser.write(data.encode())
+                res_inputdata = self.ser.readlines()[1].decode('utf-8').strip()
+                print(res_inputdata)
+            except serial.SerialException as e:
+                sys.exit(e)
+
+        # while res_httpdata == "ERROR":
+        #     ser.write(b'AT+HTTPDATA=2,1000\n\r')
+        # ser.write(string.encode())
+        # time.sleep(2)
+        # print(data.encode())
+        # ser.write(data.encode())
+
+    # Add a header
+    def ADDHEADER(self, header, value):
+        # This one is not accepted by the SIM7928 logic.
+        #command = 'AT+HTTPPARA="USERDATA","' + header + ': \\"' + value + '\\""\r\n' 
+        # add in httpd.conf RequestHeader edit If-None-Match ^(?!(?:W/)?")(.+)$ "\"$1\"" 
+        command = 'AT+HTTPPARA="USERDATA","' + header + ': ' + value + '"\r\n' 
+        print(command)
+        self.ser.write(command.encode())
+        res = self.ser.readlines()[1].decode('utf-8').strip()
+        print(res)
+
+    def HTTPACTION(self, action):
+        print('send request')
+        command = 'AT+HTTPACTION={}\r\n'.format(action)
+        self.ser.write(command.encode())
+        # read headers
+        res_aciton = self.ser.readlines()[1].decode('utf-8').strip()
+        # if res_aciton == 'OK':
+        #     print('Waiting for response!')
+        #     while True:
+        #         print('.', end='')
+        #         line = ser.readline().decode('utf-8').strip()
+        #         if line.startswith("+HTTPACTION: "):
+        #             res_callback = line.split(": ")[1]  # Extract the part after ": "
+        #             action, status_code, response_length = res_callback.split(",")[:3]
+        #
+        #             if int(action) == 1:
+        #                 request_type = "POST"
+        #             else:
+        #                 request_type = "GET"
+        #             print('')
+        #             print("Request Type:", request_type)
+        #             print("Status Code:", status_code)
+        #             print("Response Length:", response_length)
+        #             break
+        if res_aciton == 'OK':
+            print('Waiting for response!')
+            while True:
+                print('.', end='')
+                line = self.ser.readline().decode('utf-8').strip()
+
+                if not line.startswith("+HTTPACTION: "):
+                    continue
+
+                res_callback = line.split(": ")[1]  # Extract the part after ": "
+                action, status_code, response_length = res_callback.split(",")[:3]
+
+                request_type = "POST" if int(action) == 1 else "GET"
+
+                print('\n Method: ', request_type)
+                print('Status:', status_code)
+                print('Content-Length:', response_length)
+                status_code = int(status_code)
+                if status_code == 304:
+                    print('OK Not Modified!')
+                    return ""
+                if status_code >= 200 and status_code < 300:
+                    print('OK!')
+                    return self.HTTPREAD(response_length)
+                else:
+                    print('Not OK: ', status_code)
+                break
+        return None
+
+
+    def HTTPREAD(self, data_length):
+        print('Reading Response')
+        command = 'AT+HTTPREAD=0,{}\r\n'.format(data_length)
+        self.ser.write(command.encode())
+        res_action = self.ser.readlines()
+        print(res_action)
+        resp = decode_httpread(res_action)
+        print(resp)
+        print("End Response")
+        return resp
+
+    # HEADER:
+    # [b'AT+HTTPHEAD\r\n', b'+HTTPHEAD: 252\r\n', b'HTTP/1.1 200 OK\r\n', b'Date: Sat, 05 Dec 2026 16:48:44 GMT\r\n', b'Server: Apache/2.4.71 (Fedora Linux) OpenSSL/3.5.9\r\n', b'Upgrade: h2\r\n', b'Connection: Upgrade\r\n', b'Last-Modified: Thu, 03 Dec 2026 10:11:46 GMT\r\n', b'ETag: "21-661b7fcad12a3"\r\n', b'Accept-Ranges: bytes\r\n', b'Content-Length: 33\r\n', b'OK\r\n']
+    def HTTPHEAD(self):
+        print('Reading Headers')
+        command = 'AT+HTTPHEAD\r\n'
+        self.ser.write(command.encode())
+        res_action = self.ser.readlines()
+        print(res_action)
+        return res_action
+
+    def HTTPPUT(self, url, data, login, password):
+        if not self.HTTPINIT():
             return True
+        if self.HTTPPARA(url):
+            self.HTTPTERM()
+            return True
+        # set basic auth
+        import base64
+        auth = base64.b64encode((login + ':' + password).encode()).decode()
+        command = 'AT+HTTPPARA=USERDATA,"Authorization: Basic {}"\r\n'.format(auth)
+        self.ser.write(command.encode())
+        res = self.ser.readlines()[1].decode('utf-8').strip()
+        print(res)
+        self.HTTPDATA(data)
+        resp = self.HTTPACTION(4)
+        self.HTTPTERM()
+        if resp is None:
+            return True
+        return False
+
+    def HTTPTERM(self):
+        print("Closing HTTP connection")
+        command = 'AT+HTTPTERM\r\n'
+        self.ser.write(command.encode())
+        res_term = self.ser.readlines()[1].decode('utf-8').strip()
+        if res_term == 'OK':
+            print("bye")
+
+    def HTTPDATE(self):
+        print("Reading date")
+        command = 'AT+CCLK?\r\n'
+        self.ser.write(command.encode())
+        res = self.ser.readlines()[1].decode('utf-8').strip()
+        if "+CCLK:" not in res:
+            return None
+        idx1 = res.find("\"")
+        idx2 = res.find("+", idx1)
+        sdate = res[idx1+1:idx2] 
+        try:
+            datetime_object = datetime.strptime(sdate, '%Y/%m/%d,%H:%M:%S') 
+            print(datetime_object)
+        except:
+            return None
+        return datetime_object
 
 class NODEINFO:
   def __init__(self):
@@ -212,115 +356,6 @@ class NODEINFO:
       print('Exception: ' + str(e))
       return
 
-
-def HTTPDATA(data):
-    l = str(len(data))
-    command = 'AT+HTTPDATA={},1000\r\n'.format(l)
-    _active_at.ser.write(command.encode())
-    # ser.write(string.encode())
-    res_httpdata = _active_at.ser.readlines()[1].decode('utf-8').strip()
-    print(res_httpdata)
-    if res_httpdata == 'DOWNLOAD':
-        try:
-            _active_at.ser.write(data.encode())
-            res_inputdata = _active_at.ser.readlines()[1].decode('utf-8').strip()
-            print(res_inputdata)
-        except serial.SerialException as e:
-            sys.exit(e)
-
-    # while res_httpdata == "ERROR":
-    #     ser.write(b'AT+HTTPDATA=2,1000\n\r')
-    # ser.write(string.encode())
-    # time.sleep(2)
-    # print(data.encode())
-    # ser.write(data.encode())
-
-# Add a header
-def ADDHEADER(header, value):
-    # This one is not accepted by the SIM7928 logic.
-    #command = 'AT+HTTPPARA="USERDATA","' + header + ': \\"' + value + '\\""\r\n' 
-    # add in httpd.conf RequestHeader edit If-None-Match ^(?!(?:W/)?")(.+)$ "\"$1\"" 
-    command = 'AT+HTTPPARA="USERDATA","' + header + ': ' + value + '"\r\n' 
-    print(command)
-    _active_at.ser.write(command.encode())
-    res = _active_at.ser.readlines()[1].decode('utf-8').strip()
-    print(res)
-
-def HTTPACTION(action):
-    global response_length
-    print('send request')
-    command = 'AT+HTTPACTION={}\r\n'.format(action)
-    _active_at.ser.write(command.encode())
-    # read headers
-    res_aciton = _active_at.ser.readlines()[1].decode('utf-8').strip()
-    # if res_aciton == 'OK':
-    #     print('Waiting for response!')
-    #     while True:
-    #         print('.', end='')
-    #         line = ser.readline().decode('utf-8').strip()
-    #         if line.startswith("+HTTPACTION: "):
-    #             res_callback = line.split(": ")[1]  # Extract the part after ": "
-    #             action, status_code, response_length = res_callback.split(",")[:3]
-    #
-    #             if int(action) == 1:
-    #                 request_type = "POST"
-    #             else:
-    #                 request_type = "GET"
-    #             print('')
-    #             print("Request Type:", request_type)
-    #             print("Status Code:", status_code)
-    #             print("Response Length:", response_length)
-    #             break
-    if res_aciton == 'OK':
-        print('Waiting for response!')
-        while True:
-            print('.', end='')
-            line = _active_at.ser.readline().decode('utf-8').strip()
-
-            if not line.startswith("+HTTPACTION: "):
-                continue
-
-            res_callback = line.split(": ")[1]  # Extract the part after ": "
-            action, status_code, response_length = res_callback.split(",")[:3]
-
-            request_type = "POST" if int(action) == 1 else "GET"
-
-            print('\n Method: ', request_type)
-            print('Status:', status_code)
-            print('Content-Length:', response_length)
-            status_code = int(status_code)
-            if status_code == 304:
-                print('OK Not Modified!')
-                return ""
-            if status_code >= 200 and status_code < 300:
-                print('OK!')
-                return HTTPREAD(response_length)
-            else:
-                print('Not OK: ', status_code)
-            break
-    return None
-
-
-def HTTPREAD(data_length):
-    print('Reading Response')
-    command = 'AT+HTTPREAD=0,{}\r\n'.format(data_length)
-    _active_at.ser.write(command.encode())
-    res_action = _active_at.ser.readlines()
-    print(res_action)
-    resp = decode_httpread(res_action)
-    print(resp)
-    print("End Response")
-    return resp
-
-# HEADER:
-# [b'AT+HTTPHEAD\r\n', b'+HTTPHEAD: 252\r\n', b'HTTP/1.1 200 OK\r\n', b'Date: Sat, 05 Dec 2026 16:48:44 GMT\r\n', b'Server: Apache/2.4.71 (Fedora Linux) OpenSSL/3.5.9\r\n', b'Upgrade: h2\r\n', b'Connection: Upgrade\r\n', b'Last-Modified: Thu, 03 Dec 2026 10:11:46 GMT\r\n', b'ETag: "21-661b7fcad12a3"\r\n', b'Accept-Ranges: bytes\r\n', b'Content-Length: 33\r\n', b'OK\r\n']
-def HTTPHEAD():
-    print('Reading Headers')
-    command = 'AT+HTTPHEAD\r\n'
-    _active_at.ser.write(command.encode())
-    res_action = _active_at.ser.readlines()
-    print(res_action)
-    return res_action
 
 def get_etag(lines):
     resp = ""
@@ -378,58 +413,15 @@ def decode_nodeinfo(resp):
         info['TIME_ACTIVE'] = int(fields[5].strip())
     return info
 
-def HTTPPUT(url, data, login, password):
-    if not HTTPINIT():
-        return True
-    if HTTPPARA(url).PARA():
-        HTTPTERM()
-        return True
-    # set basic auth
-    import base64
-    auth = base64.b64encode((login + ':' + password).encode()).decode()
-    command = 'AT+HTTPPARA=USERDATA,"Authorization: Basic {}"\r\n'.format(auth)
-    _active_at.ser.write(command.encode())
-    res = _active_at.ser.readlines()[1].decode('utf-8').strip()
-    print(res)
-    HTTPDATA(data)
-    resp = HTTPACTION(4)
-    HTTPTERM()
-    if resp is None:
-        return True
-    return False
-
-def HTTPTERM():
-    print("Closing HTTP connection")
-    command = 'AT+HTTPTERM\r\n'
-    _active_at.ser.write(command.encode())
-    res_term = _active_at.ser.readlines()[1].decode('utf-8').strip()
-    if res_term == 'OK':
-        print("bye")
-
-def HTTPDATE():
-    print("Reading date")
-    command = 'AT+CCLK?\r\n'
-    _active_at.ser.write(command.encode())
-    res = _active_at.ser.readlines()[1].decode('utf-8').strip()
-    if "+CCLK:" not in res:
-        return None
-    idx1 = res.find("\"")
-    idx2 = res.find("+", idx1)
-    sdate = res[idx1+1:idx2] 
-    try:
-        datetime_object = datetime.strptime(sdate, '%Y/%m/%d,%H:%M:%S') 
-        print(datetime_object)
-    except:
-        return None
-    return datetime_object
 
 if __name__ == '__main__':
     # ser = serial.Serial('COM6', 115200, timeout=1)
-    AT().AT_port()
-    if HTTPINIT():
+    modem = AT()
+    modem.AT_port()
+    if not modem.HTTPINIT():
         print("HTTPINIT failed")
         sys.exit(1)
-    mydate = HTTPDATE()
+    mydate = modem.HTTPDATE()
     if not mydate:
         print("HTTPDATE failed")
         sys.exit(0)
@@ -440,9 +432,9 @@ if __name__ == '__main__':
     print('machine_id: ' + info.machine_id)
 
     # Do a GET to the configuration file
-    HTTPPARA('https://'+ info.server + '/machines/' + info.machine_id).PARA()
-    resp = HTTPACTION(0)
-    HTTPTERM()
+    modem.HTTPPARA('https://'+ info.server + '/machines/' + info.machine_id)
+    resp = modem.HTTPACTION(0)
+    modem.HTTPTERM()
     if not resp:
         print("GET failed")
         sys.exit(1)
@@ -454,8 +446,8 @@ if __name__ == '__main__':
     if user_input.lower() == 'y' or user_input.lower() == 'yes':
         print("Enter your data to send")
         data = input()
-        HTTPDATA(data)
-        HTTPACTION(1)
+        modem.HTTPDATA(data)
+        modem.HTTPACTION(1)
         while True:
             print("Request end")
             print("Continue？yes/no")
@@ -463,15 +455,15 @@ if __name__ == '__main__':
             if user_input.lower() == 'y' or user_input.lower() == 'yes':
                 print("Enter data to send")
                 data = input()
-                HTTPDATA(data)
-                HTTPACTION(1)
+                modem.HTTPDATA(data)
+                modem.HTTPACTION(1)
             else:
-                HTTPACTION(0)
-                HTTPTERM()
+                modem.HTTPACTION(0)
+                modem.HTTPTERM()
                 break
     elif user_input.lower() == 'no':
-        HTTPACTION(0)
-        HTTPTERM()
+        modem.HTTPACTION(0)
+        modem.HTTPTERM()
     else:
         print("Done！")
 

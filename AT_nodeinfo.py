@@ -28,7 +28,8 @@ class nodeinfo:
 
   # read the machine_id (/etc/machine-id)
   # read server info ($HOME/.netrc)
-  def __init__(self):
+  def __init__(self, modem=None):
+    self.modem = modem
     self.machine_id="a470a4070ed946d2ad6b98a9cf130f7b"
     try:
       text_file = open("/etc/machine-id");
@@ -63,7 +64,7 @@ class nodeinfo:
   # read etag
   def _read_etag(self):
     # Send AT+HTTPHEAD and capture response text up to "OK"
-    raw_head = AT_http_s.HTTPHEAD()
+    raw_head = self.modem.HTTPHEAD()
     return AT_http_s.get_etag(raw_head)
 
   # get our configuration from server using SIM7028 AT commands
@@ -72,22 +73,22 @@ class nodeinfo:
     if not self.readsaved():
       oldetag = self.ETAG
     try:
-      if not AT_http_s.HTTPINIT():
+      if not self.modem.HTTPINIT():
         return True
       if oldetag != "":
         print(oldetag)
-        if AT_http_s.ADDHEADER('If-None-Match', oldetag):
-          AT_http_s.HTTPTERM()
+        if self.modem.ADDHEADER('If-None-Match', oldetag):
+          self.modem.HTTPTERM()
           return True
-      if AT_http_s.HTTPPARA('https://' + self.server + '/machines/' + self.machine_id).PARA():
-        AT_http_s.HTTPTERM()
+      if self.modem.HTTPPARA('https://' + self.server + '/machines/' + self.machine_id):
+        self.modem.HTTPTERM()
         return True
-      resp = AT_http_s.HTTPACTION(0)
+      resp = self.modem.HTTPACTION(0)
       if resp is None:
-        AT_http_s.HTTPTERM()
+        self.modem.HTTPTERM()
         return True
       etag = self._read_etag()
-      AT_http_s.HTTPTERM()
+      self.modem.HTTPTERM()
       if not resp:
         # Done unchanged HTTP/1.1 304 Not Modified
         print("resp empty, 304 Not Modified")
@@ -184,8 +185,9 @@ class nodeinfo:
 
 if __name__=='__main__':
 
-  AT_http_s.AT().AT_port()
-  info = nodeinfo()
+  modem = AT_http_s.AT()
+  modem.AT_port()
+  info = nodeinfo(modem)
   print('server: ' + info.server)
   print('machine_id: ' + info.machine_id)
   if info.read():
